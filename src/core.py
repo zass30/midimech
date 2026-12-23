@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 # from tkinter import *
 from collections import OrderedDict
+from contextlib import contextmanager
 from configparser import ConfigParser
 import os, sys, glm, copy, binascii, struct, math, traceback, signal
 import rtmidi2
@@ -12,6 +13,7 @@ from src.util import *
 from src.constants import *
 from src.settings import Settings, DEFAULT_OPTIONS
 from src.note import Note
+from src.pedals import SustainPedals
 from src.device import Device, DeviceSettings
 from src.launchpad import Launchpad
 from src.articulation import Articulation
@@ -926,6 +928,8 @@ class Core:
     
     def cb_midi_in(self, data, timestamp, force_channel=None):
         """LinnStrument MIDI Callback"""
+        if self.handle_pedal("linnstrument", data):
+            return
         # d4 = None
         # if len(data)==4:
         #     d4 = data[3]
@@ -1079,8 +1083,30 @@ class Core:
         # else:
             # print(msg, data)
 
+    def configure_pedals(self, opts):
+        self.options.pedal_monitor = get_option(opts, "pedal_monitor", False)
+        self.pedals = None
+        if get_option(opts, "independent_sustain", False):
+            self.pedals = SustainPedals(
+                get_option(opts, "left_pedal", ""),
+                get_option(opts, "right_pedal", ""),
+                self.options.foot_in,
+            )
+
+    def handle_pedal(self, source, data):
+        if len(data) < 3 or data[0] >> 4 != 11:
+            return False
+        channel = (data[0] & 15) + 1
+        if self.options.pedal_monitor:
+            print(f"{source}:{channel}:{data[1]} value={data[2]}", flush=True)
+        return self.pedals is not None and self.pedals.handle(
+            self, (source, channel, data[1]), data[2]
+        )
+
     def cb_foot(self, data, timestamp):
         """Foot controller MIDI Callback"""
+        if self.handle_pedal("foot", data):
+            return
         ch = data[0] & 0x0F
         msg = (data[0] & 0xF0) >> 4
         if msg == 11:
@@ -1403,6 +1429,7 @@ class Core:
             opts, "split", DEFAULT_OPTIONS.split
         )
         self.options.foot_in = get_option(opts, "foot_in", DEFAULT_OPTIONS.foot_in)
+        self.configure_pedals(opts)
         # self.options.sustain = get_option(
         #     opts, "sustain", DEFAULT_OPTIONS.sustain
         # )
@@ -1747,6 +1774,8 @@ class Core:
         #         print('Gamepad initialized')
 
         innames = rtmidi2.get_in_ports()
+        if self.options.pedal_monitor:
+            print("MIDI input ports:", innames)
         for i in range(len(innames)):
             name = innames[i]
             name_lower = name.lower()
@@ -1981,6 +2010,8 @@ class Core:
         self.dirty = self.dirty_lights = True
 
     def quit(self):
+        if self.pedals:
+            self.pedals.reset(self, closing=True)
         self.reset_lights()
         self.setup_rpn(False)
         self.done = True
@@ -2070,6 +2101,23 @@ class Core:
         ch = 0 if col < w // 2 else 1  # channel 0 to 1 depending on split
         return ch
 
+    @contextmanager
+    def pedal_route_change(self):
+        if self.pedals is None:
+            yield
+            return
+        with self.pedals.lock:
+            yield
+            self.pedals.sync(self)
+
+    def toggle_split(self):
+        with self.pedal_route_change():
+            self.split_state = not self.split_state
+
+    def toggle_mpe(self):
+        with self.pedal_route_change():
+            self.options.one_channel = 0 if self.options.one_channel else 1
+
     def is_split(self):
         # TODO: make this work with hardware overlap (non-mpe)
         return self.split_state and self.split_out
@@ -2121,6 +2169,8 @@ class Core:
                     self.quit()
                 elif ev.key == pygame.K_F1:
                     self.clear_marks(use_lights=True)
+                    if self.pedals:
+                        self.pedals.reset(self)
                     self.send_all_notes_off()
                 else:
                     try:
@@ -2214,7 +2264,7 @@ class Core:
                         self.clear_marks(use_lights=False)
                     elif ev.ui_element == self.btn_split:
                         if self.split_out:
-                            self.split_state = not self.split_state
+                            self.toggle_split()
                             self.btn_split.set_text(
                                 "SPLIT: " + ("ON" if self.split_state else "OFF")
                             )
@@ -2223,7 +2273,7 @@ class Core:
                             print("You need to add another MIDI loopback device called 'split'")
                     elif ev.ui_element == self.btn_mpe:
                         # self.split_state = not self.split_state
-                        self.options.one_channel = 0 if self.options.one_channel else 1
+                        self.toggle_mpe()
                         # one_channel being non-zero means we're using MPE
                         self.btn_mpe.set_text(
                             "MPE: " + ("OFF" if self.options.one_channel else "ON")
@@ -2619,6 +2669,8 @@ class Core:
         return 0
 
     def deinit(self):
+        if self.pedals:
+            self.pedals.reset(self, closing=True)
         for lp in self.launchpads:
             if lp.out:
                 lp.out.Reset()

@@ -119,6 +119,25 @@ python3 midimech.py
 
 - To enable the split, create another midi loopback device called "split" and restart midimech.  Click the SPLIT button.  One side should turn blue.
 
+### Independent sustain pedals
+
+To sustain each split separately, create a second MIDI output with `split` in its name and route each output to its own instrument. On a LinnStrument, open Global Settings and assign FOOT L to CC65 and FOOT R to Sustain (CC64). Leave the virtual third footswitch unassigned.
+
+Add these lines under the existing `[general]` section of `settings.ini` and restart Midimech.
+
+```ini
+split=true
+independent_sustain=true
+left_pedal=linnstrument:1:65
+right_pedal=linnstrument:1:64
+```
+
+Hold either pedal or both. When split is off, the main output sustains until both pedals are up. Changing split mode moves sustain to the appropriate outputs. F1 clears held sustain.
+
+For other pedals, set `pedal_monitor=true` and run Midimech from a terminal. Press each pedal separately. Copy the reported `source:channel:CC` values into the two assignments. For a separate controller, set `foot_in` to a unique lowercase part of its port name and use assignments such as `foot:2:64`. Channels are 1–16. Values of 64 and above mean down. Each pedal needs a distinct assignment.
+
+Independent sustain is off by default. When enabled, it replaces `sustain_split`, ignores other incoming CC64 messages and overrides the normal function of each assigned CC. It sends CC64 on channel 1 in MPE mode or on the configured single channel.
+
 ## How to Play
 
 ### Scales

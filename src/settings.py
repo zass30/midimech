@@ -69,6 +69,7 @@ class Settings:
     
     # Foot controller device name, partial matches allowed
     foot_in: str = ""
+    pedal_monitor: bool = False
     
     # Sustain pedal value multiplier (not yet impl)
     sustain: float = 1.0

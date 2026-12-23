@@ -12,3 +12,18 @@ size=128
 ;mark_color=red
 ;one_channel=0
 ;lite=false
+
+; Optional independent sustain switches. Run midimech.py in a console with
+; pedal_monitor=true to see input ports and source:channel:CC plus value.
+; For a separate controller, set foot_in to a unique lowercase port substring
+; and use foot instead of linnstrument, e.g. left_pedal=foot:2:64.
+;pedal_monitor=false
+;foot_in=
+;independent_sustain=false
+;left_pedal=linnstrument:1:65
+;right_pedal=linnstrument:1:64
+;split=true
+; Assign two distinct inputs. Values 64-127 press, 0-63 release.
+; When enabled these replace sustain_split and other incoming CC64 is ignored.
+; Mapped CCs override their normal functions. Output is CC64 on channel 1
+; in MPE or one_channel otherwise. Without split, either holds the main output.
