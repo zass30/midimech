@@ -14,6 +14,7 @@ from src.constants import *
 from src.settings import Settings, DEFAULT_OPTIONS
 from src.note import Note
 from src.pedals import SustainPedals
+from src.preset_bar import PresetBar
 from src.device import Device, DeviceSettings
 from src.launchpad import Launchpad
 from src.articulation import Articulation
@@ -529,9 +530,9 @@ class Core:
         for i, note in enumerate(self.notes):
             self.notes[i] = Note()
 
-        # These are midi numbers, not indices, so they only have to be 127
-        self.left_chord_notes = [False] * 127
-        self.chord_notes = [False] * 127
+        # MIDI note numbers range from 0 through 127.
+        self.left_chord_notes = [False] * 128
+        self.chord_notes = [False] * 128
         self.note_set = set()
 
     def midi_write(self, dev, msg, ts=0):
@@ -666,6 +667,8 @@ class Core:
         else:
             split_chan = 0
 
+        if not 0 <= midinote <= 127:
+            return
         data[1] = midinote
         
         if not aftertouch:
@@ -842,6 +845,8 @@ class Core:
         else:
             split_chan = 0
 
+        if not 0 <= midinote <= 127:
+            return
         data[1] = midinote
         
         self.mark(visual_midinote - 24, 0, only_row=y)
@@ -1497,7 +1502,7 @@ class Core:
         self.panel_sz = 32
         self.status_sz = 32
         # self.status_sz = 32 if self.options.experimental else 0
-        self.menu_sz = 32 #96  # full
+        self.menu_sz = self.panel_sz
         self.max_width = 25  # MAX WIDTH OF LINNSTRUMENT
         self.board_h = 8
         self.scale = vec2(64.0)
@@ -1511,7 +1516,7 @@ class Core:
 
         self.lowest_note = None  # x,y location of lowest note currently pressed
         self.lowest_note_midi = None  # midi number of lowest note currently pressed
-        self.octave = 0
+        self.octave = get_option(opts, "startup_octave", -1)
         self.out_octave = 0
         self.vis_octave = (
             -2
@@ -1582,7 +1587,7 @@ class Core:
                 self, pygame.display.set_mode(self.screen_sz, pygame.DOUBLEBUF)
             )
 
-        bs = ivec2(self.button_sz, self.panel_sz)  # // 2 double panel
+        bs = ivec2(min(self.button_sz, (self.screen_w - 2) // 20), self.panel_sz)  # // 2 double panel
         self.gui = pygame_gui.UIManager(self.screen_sz)
         y = 0
         self.btn_octave_down = pygame_gui.elements.UIButton(
@@ -1667,8 +1672,12 @@ class Core:
             text='#/b',
             manager=self.gui  
         )
+        self.btn_presets = pygame_gui.elements.UIButton(
+            relative_rect=pygame.Rect((bs.x * 17 + 2, y), (bs.x * 2, bs.y)),
+            text="PRESETS", manager=self.gui
+        )
         self.btn_quit = pygame_gui.elements.UIButton(
-            relative_rect=pygame.Rect((bs.x * 17 + 2, y), (bs.x, bs.y)),
+            relative_rect=pygame.Rect((bs.x * 19 + 2, y), (bs.x, bs.y)),
             text='QUIT',
             manager=self.gui
         )
@@ -1861,6 +1870,7 @@ class Core:
 
         # self.setup_lights()
 
+        self.presets = PresetBar(self)
         self.setup_rpn()
         # self.test()
 
@@ -2161,6 +2171,8 @@ class Core:
                     break
         
         for ev in pygame.event.get():
+            if not self.options.lite and self.presets.handle(ev):
+                continue
             if ev.type == pygame.QUIT:
                 self.quit()
                 break
@@ -2641,8 +2653,10 @@ class Core:
         return True
 
     def draw(self):
-        self.gui.draw_ui(self.screen.surface)
         self.screen.render()
+        if not self.options.lite:
+            self.gui.draw_ui(self.screen.screen)
+            self.presets.update_caption()
         pygame.display.flip()
         # self.root.update_idletasks()
         # self.root.update()

@@ -3,6 +3,7 @@
 
 [general]
 size=128
+;startup_octave=-1
 ;velocity_curve=1.0
 ;lights=1,9,9,2,2,3,3,5,8,8,11,11
 ;split_lights=4,7,5,7,5,5,7,5,7,5,7,5
